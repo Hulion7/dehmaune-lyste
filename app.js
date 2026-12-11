@@ -57,7 +57,7 @@ function pointsTableHTML() {
   const row = (label, pts) => `<li><span>${esc(label)}</span><b>${fmt(pts)} pts</b></li>`;
   const top = PC_TIERS.map((t, i) => row(tierLabel(i), t[1])).join("");
   const others = [
-    ["Extreme Demon hors top 150", DIFFICULTIES.extreme.points], ["Insane Demon", DIFFICULTIES.insane.points],
+    ["Extreme Demon (top 1000 AREDL)", DIFFICULTIES.extreme.points], ["Extreme Demon sous le top 1000 AREDL", EXTREME_LOW.points], ["Insane Demon", DIFFICULTIES.insane.points],
     ["Hard Demon", DIFFICULTIES.hard.points], ["Medium Demon", DIFFICULTIES.medium.points],
     ["Easy Demon", DIFFICULTIES.easy.points],
   ].map(([l, p]) => row(l, p)).join("");
@@ -71,7 +71,7 @@ async function renderHome() {
     const board = await DB.leaderboard();
     $("#home-stats").innerHTML = stat(fmt(board.length), "joueurs classés") + stat(fmt(board.reduce((s, p) => s + p.completions, 0)), "complétions validées") + stat(fmt(board.reduce((s, p) => s + p.total_points, 0)), "points distribués");
     $("#home-podium").innerHTML = board.length
-      ? board.slice(0, 3).map((p, i) => `<div class="podium-card rank-${i + 1}"><div class="podium-medal">${["🥇", "🥈", "🥉"][i]}</div>${Accounts.avatar(p.gd_name, 72)}<div class="podium-name">${esc(p.gd_name)}</div><div class="podium-pts">${fmt(p.total_points)} <small>pts</small></div></div>`).join("")
+      ? board.slice(0, 3).map((p, i) => `<div class="podium-card rank-${i + 1}" data-user="${p.id}" title="Voir le profil"><div class="podium-medal">${["🥇", "🥈", "🥉"][i]}</div>${Accounts.avatar(p.gd_name, 72)}<div class="podium-name">${esc(p.gd_name)}</div><div class="podium-pts">${fmt(p.total_points)} <small>pts</small></div></div>`).join("")
       : `<div class="empty-state">Le classement est vide. La première complétion validée prendra la tête.</div>`;
   } catch (e) { $("#home-podium").innerHTML = errorBox(e); }
 }
@@ -94,7 +94,7 @@ async function completionCounts() {                               // niveau -> n
 function levelCardHTML(i, n, counts) {
   const done = counts[i.levelKey] || 0;
   const rankCol = i.pcRank && listState.mode === "pc" ? `#${i.pcRank}` : (i.id || "—");
-  const pc = i.pcRank ? `<span class="pc-tag">PC #${i.pcRank}</span>` : "";
+  const pc = i.pcRank ? `<span class="pc-tag">PC #${i.pcRank}</span>` : (i.aredlRank ? `<span class="pc-tag aredl-tag">AREDL #${i.aredlRank}</span>` : "");
   const pts = i.isDemon
     ? `<div class="card-points"><span class="pts-num" style="color:${i.color}">${fmt(i.points)}</span><span class="pts-label">pts</span></div>`
     : `<div class="card-points"><span class="pts-label">non soumissible</span></div>`;
@@ -139,8 +139,8 @@ async function runList(reset) {
     return;
   }
 
-  // Mode GDBrowser : il faut au moins 2 lettres
-  if (listState.q.length < 2) { hint.style.display = ""; spin.style.display = "none"; return; }
+  // Mode GDBrowser : une lettre suffit
+  if (!listState.q) { hint.style.display = ""; spin.style.display = "none"; return; }
   hint.style.display = "none";
   spin.style.display = "block";
   const [res, counts] = await Promise.all([searchGDLevels(listState.q, { page: listState.page, count: 10, diff: listState.diff, demon: listState.demon }), completionCounts()]);
@@ -195,7 +195,19 @@ function closeModal() { $("#modal-overlay").classList.remove("active"); document
 function initModal() {
   $("#modal-close").addEventListener("click", closeModal);
   $("#modal-overlay").addEventListener("click", e => { if (e.target === e.currentTarget) closeModal(); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closePlayer(); } });
+  $("#pm-close").addEventListener("click", closePlayer);
+  $("#pm-overlay").addEventListener("click", e => { if (e.target === e.currentTarget) closePlayer(); });
+  const openFrom = e => { if (e.target.closest("a")) return; const c = e.target.closest("[data-user]"); if (c) openPlayer(c.dataset.user); };
+  $("#leaderboard-container").addEventListener("click", openFrom);
+  $("#home-podium").addEventListener("click", openFrom);
+}
+
+function renderAredlSource() {
+  const a = getAredlInfo();
+  $("#aredl-source").textContent = a.loaded
+    ? `AREDL synchronisée le ${a.date} (${fmt(a.count)} niveaux) : les Extreme Demons au-delà de la 1000e place valent ${fmt(EXTREME_LOW.points)} pts.`
+    : `AREDL indisponible pour l'instant : les Extreme Demons hors top 150 valent ${fmt(DIFFICULTIES.extreme.points)} pts par défaut (l'admin peut corriger).`;
 }
 
 function renderPCSource() {
@@ -262,7 +274,7 @@ function selectLevel(info) {
   $("#preview-name").textContent = info.name;
   $("#preview-diff").textContent = info.label;   $("#preview-diff").style.color = info.color;
   $("#preview-pts").textContent = fmt(info.points); $("#preview-pts").style.color = info.color;
-  $("#formula-source").textContent = info.source + (info.pcRank ? ` · rang ${info.pcRank}` : "");
+  $("#formula-source").textContent = info.source + (info.pcRank ? ` · rang ${info.pcRank}` : info.aredlRank ? ` · rang ${info.aredlRank}` : "") + (info.provisional ? " · rang AREDL indisponible, points provisoires" : "");
   $("#formula-diff-label").textContent = info.label;
   $("#formula-total").textContent = `${fmt(info.points)} pts`;
 }
@@ -303,7 +315,7 @@ async function handleSubmit() {
   btn.disabled = false;
   setFeedback(fb, "success", `Demande envoyée pour « ${selectedLevel.name} » (${fmt(selectedLevel.points)} pts). Elle apparaîtra dans ton profil dès qu'un admin l'aura validée.`);
   ["#video-url", "#attempts", "#submit-message", "#video-file"].forEach(s => { if ($(s)) $(s).value = ""; });
-  $("#video-file-name").textContent = "";
+  $("#video-file-name").textContent = "Aucun fichier choisi";
   clearSelectedLevel(true);
 }
 
@@ -313,7 +325,7 @@ function initSubmit() {
   input.addEventListener("input", () => {
     clearSelectedLevel(false);
     const q = input.value.trim();
-    if (q.length < 2) { box.style.display = "none"; $("#level-search-spinner").style.display = "none"; return; }
+    if (!q) { box.style.display = "none"; $("#level-search-spinner").style.display = "none"; return; }
     $("#level-search-spinner").style.display = "block";
     search(q);
   });
@@ -325,7 +337,7 @@ function initSubmit() {
   $("#vit-file-btn").addEventListener("click", () => toggleVideoMode("file"));
   $("#video-file").addEventListener("change", e => {
     const f = e.target.files[0];
-    $("#video-file-name").textContent = f ? `${f.name} (${(f.size / 1048576).toFixed(1)} Mo)` : "";
+    $("#video-file-name").textContent = f ? `${f.name} (${(f.size / 1048576).toFixed(1)} Mo)` : "Aucun fichier choisi";
   });
   $("#submit-completion").addEventListener("click", handleSubmit);
 }
@@ -346,24 +358,50 @@ async function renderLeaderboard() {
     const [board, approved] = await Promise.all([DB.leaderboard(), DB.approved()]);
     if (!board.length) { box.innerHTML = `<div class="empty-state">Personne n'est classé pour l'instant. Soumets une complétion pour ouvrir le classement.</div>`; return; }
     box.innerHTML = board.map((p, i) => {
-      const rank = i + 1;
-      const pills = approved.filter(r => r.user_id === p.id).slice(0, 5).map(c => `<span class="comp-pill">${esc(c.level_name)} <b>+${fmt(c.points)}</b></span>`).join("");
+      const rank = i + 1, all = approved.filter(r => r.user_id === p.id);
+      const pills = all.slice(0, 5).map(c => {
+        const inner = `${esc(c.level_name)} <b>+${fmt(c.points)}</b>`;
+        return safeUrl(c.video_url)                                // complétion avec vidéo : pastille cliquable
+          ? `<a class="comp-pill pill-video" href="${esc(c.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶ ${inner}</a>`
+          : `<span class="comp-pill">${inner}</span>`;
+      }).join("");
+      const more = all.length > 5 ? `<span class="comp-pill pill-more">+${all.length - 5} autres</span>` : "";
       const bonus = p.bonus ? `<span class="comp-pill bonus-pill">Bonus <b>${p.bonus > 0 ? "+" : ""}${fmt(p.bonus)}</b></span>` : "";
-      return `<div class="player-card ${rank <= 3 ? "rank-" + rank : ""}" style="animation-delay:${Math.min(i, 12) * 0.04}s">
+      return `<div class="player-card clickable ${rank <= 3 ? "rank-" + rank : ""}" data-user="${p.id}" title="Voir le profil" style="animation-delay:${Math.min(i, 12) * 0.04}s">
         <div class="player-rank-badge">${["🥇", "🥈", "🥉"][i] ?? "#" + rank}</div>
         ${Accounts.avatar(p.gd_name, 52)}
-        <div class="player-info"><div class="player-name">${esc(p.gd_name)}</div><div class="player-recent">${pills}${bonus}</div></div>
+        <div class="player-info"><div class="player-name">${esc(p.gd_name)}</div><div class="player-recent">${pills}${more}${bonus}</div></div>
         <div class="player-points"><span class="player-pts-num">${fmt(p.total_points)}</span><span class="player-pts-label">points</span></div>
       </div>`;
     }).join("");
   } catch (e) { box.innerHTML = errorBox(e); }
 }
 
+// ── Fenêtre « profil d'un joueur » : toutes ses complétions avec leurs vidéos ──
+async function openPlayer(userId) {
+  $("#pm-overlay").classList.add("active");
+  document.body.style.overflow = "hidden";
+  $("#pm-head").innerHTML = "";
+  $("#pm-list").innerHTML = `<p class="no-completers">Chargement…</p>`;
+  try {
+    const [board, approved] = await Promise.all([DB.leaderboard(), DB.approved()]);
+    const i = board.findIndex(p => p.id === userId), p = board[i];
+    if (!p) { $("#pm-list").innerHTML = `<p class="no-completers">Ce joueur n'est pas (ou plus) classé.</p>`; return; }
+    const mine = approved.filter(r => r.user_id === userId);
+    $("#pm-head").innerHTML = `${Accounts.avatar(p.gd_name, 84)}<div class="ph-info"><h2>${esc(p.gd_name)}</h2>
+      <div class="ph-stats"><div><b>${fmt(p.total_points)}</b><span>points</span></div><div><b>#${i + 1}</b><span>classement</span></div><div><b>${p.completions}</b><span>complétions</span></div></div></div>`;
+    const rows = mine.map(r => `<div class="completer-row"><div class="pm-level"><span class="completer-name">${esc(r.level_name)}</span><span class="completer-meta">${esc(r.diff_label || "")} · ${frDate(r.created_at)}${r.attempts ? ` · ${fmt(r.attempts)} essais` : ""}</span></div><b class="pm-pts">+${fmt(r.points)}</b>${safeUrl(r.video_url) ? `<a class="completer-video" href="${esc(r.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶ Vidéo</a>` : `<span class="pm-novideo">pas de vidéo</span>`}</div>`);
+    if (p.bonus) rows.push(`<div class="completer-row"><div class="pm-level"><span class="completer-name">Bonus décidé par un admin</span></div><b class="pm-pts">${p.bonus > 0 ? "+" : ""}${fmt(p.bonus)}</b></div>`);
+    $("#pm-list").innerHTML = rows.join("") || `<p class="no-completers">Aucune complétion validée.</p>`;
+  } catch (e) { $("#pm-list").innerHTML = errorBox(e); }
+}
+function closePlayer() { $("#pm-overlay").classList.remove("active"); if (!$("#modal-overlay").classList.contains("active")) document.body.style.overflow = ""; }
+
 // ============================================================
 //  6. COMPTE (connexion, création, mot de passe oublié, paramètres)
 // ============================================================
 let regState = { verified: false, name: "", form: "icon", icons: null };
-let settingsForm = "icon", settingsCustom = null;   // choix en cours dans « Mon icône »
+let settingsForm = "icon", settingsLook = null;   // choix en cours dans « Mon icône »
 
 // Grille de choix d'icône (cube, vaisseau, boule…) : les images viennent de GDBrowser
 function renderIconPicker(el, name, selected, onPick, icons = null) {
@@ -389,7 +427,7 @@ async function refreshMyIcons(silent) {
   if (!acc) return;
   const r = await lookupGDPlayer(acc.gd_name);
   if (r.status !== "found") { if (!silent) toast("GDBrowser ne répond pas. Réessaie plus tard.", "err"); return; }
-  const res = await Accounts.setIcons({ ...pickIconProfile(r.profile), ...(acc.icons?.custom ? { custom: acc.icons.custom } : {}) });   // déclenche le rafraîchissement de l'affichage
+  const res = await Accounts.setIcons({ ...pickIconProfile(r.profile), ...(acc.icons?.look ? { look: acc.icons.look } : {}) });   // déclenche le rafraîchissement de l'affichage
   if (!silent) toast(res.ok ? "Icône mise à jour depuis Geometry Dash" : res.error, res.ok ? "ok" : "err");
 }
 
@@ -417,12 +455,21 @@ async function verifyGDName() {
 function renderSettingsPicker() {
   const acc = Accounts.current();
   if (!acc) return;
-  renderIconPicker($("#set-icons"), acc.gd_name, settingsForm, f => { settingsForm = f; }, { ...(acc.icons || {}), custom: settingsCustom || undefined });
+  renderIconPicker($("#set-icons"), acc.gd_name, settingsForm, f => { settingsForm = f; }, { ...(acc.icons || {}), look: settingsLook || undefined });
 }
-function readCustomColors() {
-  settingsCustom = $("#set-c-on").checked ? { c1: $("#set-c1").value, c2: $("#set-c2").value } : null;
-  $("#color-pickers").classList.toggle("off", !settingsCustom);
-  renderSettingsPicker();                                         // aperçu en direct sur les 9 icônes
+// Remplit les champs de réglage à partir d'un « look » enregistré
+function fillLookInputs(look) {
+  $(`input[name=icon-style][value=${look?.mode === "svg" ? "svg" : "gd"}]`).checked = true;
+  $("#set-c1").value = look?.c1 ?? "#7dff00";  $("#set-c2").value = look?.c2 ?? "#00d5ff";
+  $("#set-pg-on").checked = !!look?.pg;        $("#set-pg").value = look?.pg ?? "#00d5ff";
+  $("#set-fg-on").checked = !!look?.fg;        $("#set-fg").value = look?.fg ?? "#8844ff";
+}
+// Lit les champs, met à jour l'aperçu en direct
+function readLook() {
+  const mode = $("input[name=icon-style]:checked")?.value === "svg" ? "svg" : "gd";
+  settingsLook = { mode, c1: $("#set-c1").value, c2: $("#set-c2").value, pg: $("#set-pg-on").checked ? $("#set-pg").value : null, fg: $("#set-fg-on").checked ? $("#set-fg").value : null };
+  $("#color-pickers").classList.toggle("off", mode !== "svg");
+  renderSettingsPicker();
 }
 
 async function renderAccount() {
@@ -434,11 +481,8 @@ async function renderAccount() {
   if (recovering) return;
   if (!acc) { renderRegIcons(); return; }
 
-  settingsForm = acc.form; settingsCustom = acc.icons?.custom ?? null;
-  $("#set-c-on").checked = !!settingsCustom;
-  $("#set-c1").value = settingsCustom?.c1 ?? "#ffffff"; $("#set-c2").value = settingsCustom?.c2 ?? "#8844ff";
-  $("#color-pickers").classList.toggle("off", !settingsCustom);
-  renderSettingsPicker();
+  settingsForm = acc.form;
+  fillLookInputs(lookOf(acc.icons)); readLook();
   $("#profile-head").innerHTML = `${Accounts.avatar(acc.gd_name, 96)}
     <div class="ph-info"><h2>${esc(acc.gd_name)}</h2>
       <div class="ph-meta">${esc(Accounts.email() || "")} · pseudo ${acc.gd_verified ? "confirmé sur GDBrowser" : "non confirmé"}${acc.is_admin ? " · administrateur" : ""}</div>
@@ -450,7 +494,7 @@ async function renderAccount() {
     const i = board.findIndex(p => p.id === acc.id), me = board[i];
     $("#ph-stats").innerHTML = `<div><b>${fmt(me?.total_points)}</b><span>points</span></div><div><b>${i >= 0 ? "#" + (i + 1) : "—"}</b><span>classement</span></div><div><b>${me?.completions ?? 0}</b><span>complétions</span></div>`;
     const tag = { pending: `<span class="my-tag wait">en attente</span>`, rejected: `<span class="my-tag">refusée</span>` };
-    const rows = mine.filter(s => s.status !== "rejected").map(s => `<div class="my-row"><span>${esc(s.level_name)}</span>${tag[s.status] ?? `<span class="my-tag">${frDate(s.created_at)}</span>`}<b>${s.status === "approved" ? "+" : ""}${fmt(s.points)} pts</b></div>`);
+    const rows = mine.filter(s => s.status !== "rejected").map(s => `<div class="my-row"><span>${esc(s.level_name)}</span>${tag[s.status] ?? `<span class="my-tag">${frDate(s.created_at)}</span>`}<b>${s.status === "approved" ? "+" : ""}${fmt(s.points)} pts</b>${safeUrl(s.video_url) ? `<a class="completer-video" href="${esc(s.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶</a>` : ""}</div>`);
     $("#my-completions").innerHTML = rows.length ? rows.join("") : `<div class="empty-state">Aucune complétion pour l'instant. <a href="#submit" data-goto="submit">Soumets ton premier niveau.</a></div>`;
   } catch (e) { $("#my-completions").innerHTML = errorBox(e); }
 }
@@ -504,9 +548,9 @@ function initAccount() {
   $("#logout-btn").addEventListener("click", async () => { await Accounts.logout(); toast("Déconnecté"); });
 
   $("#set-icon-refresh").addEventListener("click", () => refreshMyIcons(false));
-  ["#set-c-on", "#set-c1", "#set-c2"].forEach(s => $(s).addEventListener("input", debounce(readCustomColors, 120)));
+  $$("#set-style-box input").forEach(el => el.addEventListener("input", debounce(readLook, 120)));
   $("#set-icon-save").addEventListener("click", async () => {
-    const r = await Accounts.saveAppearance({ form: settingsForm, custom: settingsCustom });
+    const r = await Accounts.saveAppearance({ form: settingsForm, look: settingsLook });
     setFeedback($("#set-icon-feedback"), r.ok ? "success" : "error", r.ok ? "Icône enregistrée." : r.error);
   });
 
@@ -640,7 +684,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#cloud-banner").style.display = Cloud.ready ? "none" : "";
   $("#about-points").innerHTML = pointsTableHTML();
   $("#home-points").innerHTML  = pointsTableHTML();
-  renderPCSource();
+  renderPCSource(); renderAredlSource();
+  document.addEventListener("dl:aredl", renderAredlSource);
   document.addEventListener("dl:pc", () => { renderPCSource(); if (listState.mode === "pc") runList(true); });
   document.addEventListener("dl:session", () => {                 // connexion / déconnexion / changement de profil
     updateNavAccount();
@@ -650,6 +695,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateNavAccount();
   initRouter();
   refreshPointercrate();                                          // met à jour le top 150 en arrière-plan
+  refreshAredl();                                                 // idem pour le classement AREDL
   await Accounts.init();                                          // récupère la session (et déclenche dl:session)
   if (Accounts.isRecovering()) showSection("account");            // arrivée depuis l'email « mot de passe oublié »
 });
