@@ -2640,3 +2640,29 @@ a.logo:focus-visible, .nav-link:focus-visible, button:focus-visible, input:focus
 .color-pickers label { display: flex; flex-direction: column; gap: 6px; font-family: var(--font-mono); font-size: .66rem; color: var(--text-dim); }
 .color-pickers input[type="color"] { width: 64px; height: 38px; padding: 2px; background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius); cursor: pointer; }
 .color-box .data-note { margin: 10px 0 0; font-size: .85rem; }
+
+/* v6 — avatars à 2 couleurs, profil joueur, bouton fichier */
+.avatar-frame { display: inline-flex; align-items: center; justify-content: center; background: var(--bg2); box-sizing: border-box; }
+.avatar-frame .avatar-img { width: 82%; height: 82%; object-fit: contain; }
+.avatar-frame svg { display: block; }
+.style-radios { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.glow-rows { display: grid; gap: 8px; margin-top: 12px; }
+.glow-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.color-box input[type="color"] { width: 64px; height: 36px; padding: 2px; background: var(--surface); border: 1px solid var(--border2); border-radius: var(--radius); cursor: pointer; }
+.file-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.file-row .file-btn { padding: 10px 18px; margin: 0; }
+.file-chosen { font-family: var(--font-mono); font-size: .72rem; color: var(--text-dim); word-break: break-all; }
+.player-card.clickable, .podium-card[data-user] { cursor: pointer; }
+.player-card.clickable:hover { border-color: var(--accent); background: var(--surface2); }
+.podium-card[data-user]:hover { border-color: var(--accent); }
+a.comp-pill { text-decoration: none; }
+a.pill-video { border-color: rgba(136,68,255,.5); color: var(--text); }
+a.pill-video:hover { background: var(--accent-glow); border-color: var(--accent); }
+.pill-more { color: var(--text-dimmer); }
+.aredl-tag { background: rgba(68,170,255,.12); border-color: rgba(68,170,255,.3); color: var(--blue); }
+.pm-head { margin-bottom: 18px; padding: 16px; }
+.pm-head .ph-info h2 { font-size: 2rem; }
+.pm-level { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pm-pts { font-family: var(--font-mono); font-size: .8rem; color: var(--accent2); white-space: nowrap; }
+.pm-novideo { font-family: var(--font-mono); font-size: .62rem; color: var(--text-dimmer); white-space: nowrap; }
+.my-row .completer-video { margin-left: 4px; }
