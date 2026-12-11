@@ -125,16 +125,56 @@ function pcEntryOf(name, author) {
 const pcKey = e => PC_LIST.filter(x => normName(x.name) === normName(e.name)).length > 1
   ? `pc:${normName(e.name)}|${normName(e.publisher)}` : `pc:${normName(e.name)}`;
 
+// ── Rang AREDL (All Rated Extreme Demons List) ───────────────
+// Sert à repérer les Extreme Demons classés après la 1000e place (750 pts au lieu de 1000).
+// La liste complète (~1 650 niveaux) est téléchargée au plus une fois par jour ; si ça échoue,
+// les Extreme Demons hors top 150 comptent 1000 pts « par défaut » (l'admin peut corriger).
+const AREDL_API = "https://api.aredl.net/v2/api/aredl/levels";
+const AREDL_CACHE_KEY = "dl2_aredl_cache";
+let AREDL = { byId: new Map(), count: 0, loaded: false, date: null };
+const getAredlInfo = () => AREDL;
+const aredlRankOf = id => (id ? AREDL.byId.get(String(id)) ?? null : null);   // id = identifiant du niveau dans le jeu
+
+function parseAredl(json) {
+  const arr = Array.isArray(json) ? json : (json?.levels ?? json?.data ?? null);
+  if (!Array.isArray(arr)) return null;
+  const pairs = [];
+  for (const e of arr) {
+    const pos = Number(e?.position), id = e?.level_id ?? e?.levelId;
+    if (Number.isFinite(pos) && pos > 0 && id != null) pairs.push([String(id), pos]);
+  }
+  return pairs.length >= 500 ? pairs : null;                      // trop peu d'entrées : réponse suspecte
+}
+function applyAredl(pairs, t) {
+  AREDL = { byId: new Map(pairs), count: pairs.length, loaded: true, date: new Date(t).toLocaleDateString("fr-FR") };
+  if (typeof document !== "undefined") document.dispatchEvent(new CustomEvent("dl:aredl"));
+}
+async function refreshAredl() {
+  const cached = Store.get(AREDL_CACHE_KEY, null);
+  if (cached?.pairs?.length >= 500) {
+    applyAredl(cached.pairs, cached.t);
+    if (Date.now() - cached.t < PC_TTL) return true;
+  }
+  const r = await fetchJSON(AREDL_API, 25000);
+  const pairs = r.ok ? parseAredl(r.data) : null;
+  if (!pairs) return false;
+  Store.set(AREDL_CACHE_KEY, { t: Date.now(), pairs });
+  applyAredl(pairs, Date.now());
+  return true;
+}
+
 // ── Description d'un niveau (ce que l'interface affiche) ─────
 function describeLevel(l) {
   const c = classifyLevel(l);
   const pcEntry = pcEntryOf(l.name, l.author), pcRank = pcEntry?.rank ?? null;
+  const aredlRank = c.key === "extreme" && !pcRank ? aredlRankOf(l.id) : null;
   return {
-    ...c, pcRank,
+    ...c, pcRank, aredlRank,
+    provisional: c.key === "extreme" && !pcRank && !AREDL.loaded,   // rang AREDL inconnu : points provisoires
     id: String(l.id ?? ""), name: l.name ?? "?", creator: l.author ?? "?", stars: l.stars ?? 0,
-    points: scoreLevel({ isDemon: c.isDemon, key: c.key, pcRank }),
+    points: scoreLevel({ isDemon: c.isDemon, key: c.key, pcRank, aredlRank }),
     levelKey: pcEntry ? pcKey(pcEntry) : (l.id ? `id:${l.id}` : `name:${normName(l.name)}`),
-    source: pcRank ? "Pointercrate Rated+" : "GDBrowser",
+    source: pcRank ? "Pointercrate Rated+" : aredlRank ? "AREDL" : "GDBrowser",
   };
 }
 
@@ -144,7 +184,7 @@ function describePC(e) {                                          // niveau pris
     isDemon: true, key, face: "demon-extreme", label: DIFFICULTIES[key].label, color: DIFFICULTIES[key].color,
     pcRank: e.rank, id: "", name: e.name, creator: e.publisher, stars: 10,
     points: scoreLevel({ isDemon: true, key, pcRank: e.rank }),
-    levelKey: pcKey(e), source: "Pointercrate Rated+",
+    aredlRank: null, provisional: false, levelKey: pcKey(e), source: "Pointercrate Rated+",
   };
 }
 
@@ -195,36 +235,23 @@ function gdIconUrl(username, form = "icon", icons = null) {
   return `${GDB}/icon/icon?${q.join("&")}`;
 }
 
-// ── Couleurs personnalisées ──────────────────────────────────
-// GDBrowser n'applique pas toujours les couleurs du joueur. Le joueur peut donc choisir les siennes :
-// on garde la forme et le skin dessinés par GDBrowser (rendu neutre) et on les TEINTE avec un filtre SVG
-// (chaque canal rouge/vert/bleu est multiplié par la couleur choisie). La couleur secondaire sert de halo.
-const isHex = c => /^#[0-9a-f]{6}$/i.test(String(c || ""));
-
-function ensureTintFilter(hex) {
-  const id = "tint-" + hex.slice(1).toLowerCase();
-  if (typeof document === "undefined" || document.getElementById(id)) return id;
-  let defs = document.getElementById("tint-defs");
-  if (!defs) {
-    defs = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    defs.id = "tint-defs"; defs.setAttribute("width", "0"); defs.setAttribute("height", "0");
-    defs.style.position = "absolute"; defs.setAttribute("aria-hidden", "true");
-    document.body.appendChild(defs);
-  }
-  const [r, g, b] = [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3));
-  defs.insertAdjacentHTML("beforeend", `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0"/></filter>`);
-  return id;
-}
-
-// Si l'image ne charge pas, on affiche une pastille avec l'initiale
+// ── Avatars ──────────────────────────────────────────────────
+// Selon le « look » du joueur (voir icons.js) :
+//  • aucun réglage : icône réelle dessinée par GDBrowser ;
+//  • mode « svg »  : icône dessinée par le site avec les couleurs 1 et 2 ;
+//  • glow du joueur (pg) : halo autour de l'icône ; glow du cadre (fg) : halo autour du carré.
 function avatarHTML(name, form = "icon", size = 48, icons = null) {
+  const look = lookOf(icons);
+  const frame = look?.fg ? `border:1px solid ${look.fg};box-shadow:0 0 10px 2px ${look.fg},inset 0 0 8px ${look.fg}66;` : "";
+  const glow  = look?.pg ? `filter:drop-shadow(0 0 3px ${look.pg}) drop-shadow(0 0 7px ${look.pg});` : "";
+  const box = inner => `<span class="avatar avatar-frame" style="width:${size}px;height:${size}px;${frame}">${inner}</span>`;
+  if (look?.mode === "svg") return box(svgIcon(form, look.c1, look.c2, Math.round(size * 0.82), glow));
+
   const initial = esc((name || "?").trim().charAt(0).toUpperCase() || "?");
-  const custom = icons?.custom && isHex(icons.custom.c1) && isHex(icons.custom.c2) ? icons.custom : null;
-  // Avec des couleurs personnalisées : rendu neutre de GDBrowser (sans ses couleurs) + teinte
-  const base = custom ? { ...icons, col1: undefined, col2: undefined, colG: undefined, col3: undefined, glow: false } : icons;
-  const style = custom ? ` style="filter:url(#${ensureTintFilter(custom.c1)}) drop-shadow(0 0 3px ${custom.c2}) drop-shadow(0 0 1px ${custom.c2})"` : "";
-  return `<img class="avatar" width="${size}" height="${size}" src="${esc(gdIconUrl(name, form, base))}" alt="" loading="lazy" data-initial="${initial}"${style} onerror="avatarFallback(this)">`;
+  const img = `<img class="${look ? "avatar-img" : "avatar"}" width="${size}" height="${size}" src="${esc(gdIconUrl(name, form, icons))}" alt="" loading="lazy" data-initial="${initial}"${glow ? ` style="${glow}"` : ""} onerror="avatarFallback(this)">`;
+  return look ? box(img) : img;
 }
+// Si l'image ne charge pas, on affiche une pastille avec l'initiale
 function avatarFallback(img) {
   const d = document.createElement("div");
   d.className = "avatar avatar-fallback";
