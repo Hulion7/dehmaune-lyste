@@ -27,6 +27,7 @@ function showSection(name, updateHash = true) {
   if (!SECTIONS.includes(name)) name = "home";
   $$(".section").forEach(s => s.classList.toggle("active", s.id === `section-${name}`));
   $$(".nav-link").forEach(l => l.classList.toggle("active", l.dataset.section === name));
+  $(".nav-link.active")?.scrollIntoView?.({ inline: "center", block: "nearest" });
   if (updateHash) { try { history.replaceState(null, "", `#${name}`); } catch {} }
   ({ home: renderHome, submit: renderSubmitGate, leaderboard: renderLeaderboard, account: renderAccount, admin: renderAdmin }[name])?.();
   window.scrollTo({ top: 0 });
@@ -197,6 +198,7 @@ function initModal() {
   $("#modal-overlay").addEventListener("click", e => { if (e.target === e.currentTarget) closeModal(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") { closeModal(); closePlayer(); } });
   $("#pm-close").addEventListener("click", closePlayer);
+  $("#pm-overlay").addEventListener("click", onProfileAdminClick);
   $("#pm-overlay").addEventListener("click", e => { if (e.target === e.currentTarget) closePlayer(); });
   const openFrom = e => { if (e.target.closest("a")) return; const c = e.target.closest("[data-user]"); if (c) openPlayer(c.dataset.user); };
   $("#leaderboard-container").addEventListener("click", openFrom);
@@ -360,9 +362,9 @@ async function renderLeaderboard() {
     box.innerHTML = board.map((p, i) => {
       const rank = i + 1, all = approved.filter(r => r.user_id === p.id);
       const pills = all.slice(0, 5).map(c => {
-        const inner = `${esc(c.level_name)} <b>+${fmt(c.points)}</b>`;
+        const inner = `<span class="pill-name">${esc(c.level_name)}</span><b>+${fmt(c.points)}</b>`;
         return safeUrl(c.video_url)                                // complétion avec vidéo : pastille cliquable
-          ? `<a class="comp-pill pill-video" href="${esc(c.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶ ${inner}</a>`
+          ? `<a class="comp-pill pill-video" href="${esc(c.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo"><span class="pill-play">▶</span>${inner}</a>`
           : `<span class="comp-pill">${inner}</span>`;
       }).join("");
       const more = all.length > 5 ? `<span class="comp-pill pill-more">+${all.length - 5} autres</span>` : "";
@@ -378,7 +380,9 @@ async function renderLeaderboard() {
 }
 
 // ── Fenêtre « profil d'un joueur » : toutes ses complétions avec leurs vidéos ──
+let pmUser = null;
 async function openPlayer(userId) {
+  pmUser = userId;
   $("#pm-overlay").classList.add("active");
   document.body.style.overflow = "hidden";
   $("#pm-head").innerHTML = "";
@@ -387,13 +391,49 @@ async function openPlayer(userId) {
     const [board, approved] = await Promise.all([DB.leaderboard(), DB.approved()]);
     const i = board.findIndex(p => p.id === userId), p = board[i];
     if (!p) { $("#pm-list").innerHTML = `<p class="no-completers">Ce joueur n'est pas (ou plus) classé.</p>`; return; }
-    const mine = approved.filter(r => r.user_id === userId);
+    const mine = approved.filter(r => r.user_id === userId), adm = Accounts.isAdmin();
     $("#pm-head").innerHTML = `${Accounts.avatar(p.gd_name, 84)}<div class="ph-info"><h2>${esc(p.gd_name)}</h2>
-      <div class="ph-stats"><div><b>${fmt(p.total_points)}</b><span>points</span></div><div><b>#${i + 1}</b><span>classement</span></div><div><b>${p.completions}</b><span>complétions</span></div></div></div>`;
-    const rows = mine.map(r => `<div class="completer-row"><div class="pm-level"><span class="completer-name">${esc(r.level_name)}</span><span class="completer-meta">${esc(r.diff_label || "")} · ${frDate(r.created_at)}${r.attempts ? ` · ${fmt(r.attempts)} essais` : ""}</span></div><b class="pm-pts">+${fmt(r.points)}</b>${safeUrl(r.video_url) ? `<a class="completer-video" href="${esc(r.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶ Vidéo</a>` : `<span class="pm-novideo">pas de vidéo</span>`}</div>`);
+      <div class="ph-stats"><div><b>${fmt(p.total_points)}</b><span>points</span></div><div><b>#${i + 1}</b><span>classement</span></div><div><b>${p.completions}</b><span>complétions</span></div></div>
+      ${adm ? `<button type="button" class="pm-btn pm-all" data-pm="auto-all" title="Recalcule toutes les complétions non verrouillées selon les classements actuels">↻ Recalculer tout le profil</button>` : ""}</div>`;
+    const rows = mine.map(r => {
+      const auto = adm ? recomputePoints(r) : null;
+      const controls = adm ? `<div class="pm-admin"><input type="number" class="pm-pts-input" value="${Number(r.points) || 0}" min="0" max="5000" aria-label="Points de ce niveau">
+          <button type="button" class="pm-btn" data-pm="save">Enregistrer</button>
+          <button type="button" class="pm-btn" data-pm="auto" title="${auto === null ? "Recalcul impossible pour ce niveau" : `Recalculer selon le barème actuel : ${fmt(auto)} pts`}">↻</button>
+          ${r.points_locked ? `<span class="pm-lock" title="Points fixés à la main : le recalcul automatique les ignore">🔒</span>` : ""}</div>` : "";
+      return `<div class="completer-row pm-row" data-sub="${r.id}"><div class="pm-level"><span class="completer-name">${esc(r.level_name)}</span><span class="completer-meta">${esc(r.diff_label || "")} · ${frDate(r.created_at)}${r.attempts ? ` · ${fmt(r.attempts)} essais` : ""}</span></div>
+        <b class="pm-pts">+${fmt(r.points)}</b>${safeUrl(r.video_url) ? `<a class="completer-video" href="${esc(r.video_url)}" target="_blank" rel="noopener noreferrer" title="Voir la vidéo">▶ Vidéo</a>` : `<span class="pm-novideo">pas de vidéo</span>`}${controls}</div>`;
+    });
     if (p.bonus) rows.push(`<div class="completer-row"><div class="pm-level"><span class="completer-name">Bonus décidé par un admin</span></div><b class="pm-pts">${p.bonus > 0 ? "+" : ""}${fmt(p.bonus)}</b></div>`);
     $("#pm-list").innerHTML = rows.join("") || `<p class="no-completers">Aucune complétion validée.</p>`;
   } catch (e) { $("#pm-list").innerHTML = errorBox(e); }
+}
+
+// Actions admin dans la fenêtre profil : enregistrer / recalculer les points d'un niveau
+async function onProfileAdminClick(e) {
+  const b = e.target.closest("[data-pm]");
+  if (!b || !Accounts.isAdmin()) return;
+  b.disabled = true;
+  try {
+    const approved = await DB.approved();
+    if (b.dataset.pm === "save") {
+      const row = b.closest("[data-sub]"), n = parseInt(row.querySelector(".pm-pts-input").value);
+      if (!(n >= 0 && n <= 5000)) throw new Error("Entre un nombre de points entre 0 et 5000.");
+      await DB.updateSubmission(Number(row.dataset.sub), { points: n, points_locked: true });
+      toast("Points enregistrés (verrouillés : le recalcul automatique les ignore)");
+    } else if (b.dataset.pm === "auto") {
+      const sub = approved.find(r => r.id === Number(b.closest("[data-sub]").dataset.sub)), np = sub ? recomputePoints(sub) : null;
+      if (np === null) throw new Error("Impossible de recalculer ce niveau (rang inconnu : identifiant du niveau ou AREDL indisponible).");
+      await DB.updateSubmission(sub.id, { points: np, points_locked: false });
+      toast(`Recalculé : ${fmt(np)} pts`);
+    } else if (b.dataset.pm === "auto-all") {
+      const todo = approved.filter(r => r.user_id === pmUser && !r.points_locked).map(r => ({ r, np: recomputePoints(r) })).filter(x => x.np !== null && x.np !== Number(x.r.points));
+      await Promise.all(todo.map(x => DB.updateSubmission(x.r.id, { points: x.np })));
+      toast(todo.length ? `${todo.length} complétion(s) mise(s) à jour` : "Tout est déjà à jour");
+    }
+  } catch (err) { toast(err.message || "Action impossible", "err"); }
+  DB.invalidate(); openPlayer(pmUser); renderLeaderboard(); renderHome();
+  if ($(".section.active")?.id === "section-admin") renderAdmin();
 }
 function closePlayer() { $("#pm-overlay").classList.remove("active"); if (!$("#modal-overlay").classList.contains("active")) document.body.style.overflow = ""; }
 
@@ -459,16 +499,16 @@ function renderSettingsPicker() {
 }
 // Remplit les champs de réglage à partir d'un « look » enregistré
 function fillLookInputs(look) {
-  $(`input[name=icon-style][value=${look?.mode === "svg" ? "svg" : "gd"}]`).checked = true;
+  $(`input[name=icon-style][value=${look?.mode ?? "gd"}]`).checked = true;
   $("#set-c1").value = look?.c1 ?? "#7dff00";  $("#set-c2").value = look?.c2 ?? "#00d5ff";
   $("#set-pg-on").checked = !!look?.pg;        $("#set-pg").value = look?.pg ?? "#00d5ff";
   $("#set-fg-on").checked = !!look?.fg;        $("#set-fg").value = look?.fg ?? "#8844ff";
 }
 // Lit les champs, met à jour l'aperçu en direct
 function readLook() {
-  const mode = $("input[name=icon-style]:checked")?.value === "svg" ? "svg" : "gd";
+  const mode = $("input[name=icon-style]:checked")?.value ?? "gd";
   settingsLook = { mode, c1: $("#set-c1").value, c2: $("#set-c2").value, pg: $("#set-pg-on").checked ? $("#set-pg").value : null, fg: $("#set-fg-on").checked ? $("#set-fg").value : null };
-  $("#color-pickers").classList.toggle("off", mode !== "svg");
+  $("#color-pickers").classList.toggle("off", mode === "gd");
   renderSettingsPicker();
 }
 
@@ -572,8 +612,9 @@ function subCardHTML(s, status) {
   const name = s.profiles?.gd_name ?? s.player_name;
   const video = safeUrl(s.video_url) ? `<a class="sub-video-link" href="${esc(s.video_url)}" target="_blank" rel="noopener noreferrer">▶ Voir la vidéo</a>`
     : s.video_file_name ? `<span class="sub-video-link sub-video-file">📎 ${esc(s.video_file_name)}</span>` : `<span class="sub-no-video">Pas de vidéo</span>`;
+  const suggested = status === "pending" ? recomputePoints(s) : null;   // points d'après les classements actuels
   const actions = status === "pending"
-    ? `<div class="sub-actions"><label class="pts-edit">Points <input type="number" class="sub-pts-input" value="${Number(s.points) || 0}" min="0"></label>
+    ? `<div class="sub-actions"><label class="pts-edit">Points <input type="number" class="sub-pts-input" value="${suggested ?? (Number(s.points) || 0)}" min="0"></label>
          <button class="approve-btn" data-act="approve" data-id="${s.id}">✓ Approuver</button><button class="reject-btn" data-act="reject" data-id="${s.id}">✕ Refuser</button></div>`
     : status === "approved"
       ? `<div class="sub-actions"><button class="revoke-btn" data-act="revoke" data-id="${s.id}">↩ Révoquer</button></div><div class="sub-status approved-tag">✓ Approuvée</div>`
@@ -582,11 +623,13 @@ function subCardHTML(s, status) {
     <div class="sub-header">
       <span class="sub-player">${esc(name)}</span><span class="sub-level">${esc(s.level_name)}</span>
       <span class="sub-diff-badge" style="color:${color};border-color:${color}40;background:${color}15">${esc(s.diff_label || s.difficulty)}</span>
-      <span class="sub-pts">${fmt(s.points)} pts</span><span class="sub-date">${frDate(s.created_at)}</span>
+      <span class="sub-pts">${fmt(s.points)} pts${s.points_locked ? " 🔒" : ""}</span><span class="sub-date">${frDate(s.created_at)}</span>
     </div>
     <div class="sub-body">${video}${s.attempts ? `<span class="sub-meta">${fmt(s.attempts)} essais</span>` : ""}${s.message ? `<span class="sub-message">« ${esc(s.message)} »</span>` : ""}</div>
     ${actions}</div>`;
 }
+
+let adminPending = [], adminStale = [];
 
 async function renderAdmin() {
   const acc = Accounts.current(), allowed = !!acc?.is_admin;
@@ -599,6 +642,11 @@ async function renderAdmin() {
   try {
     const [pending, approved, rejected, totals, profiles] = await Promise.all([DB.byStatus("pending"), DB.byStatus("approved"), DB.byStatus("rejected"), DB.playerTotals(), DB.profiles()]);
     Accounts.remember(totals);
+    adminPending = pending;
+    adminStale = approved.filter(s => !s.points_locked).map(s => ({ s, np: recomputePoints(s) })).filter(x => x.np !== null && x.np !== Number(x.s.points));
+    $("#admin-adjust").innerHTML = adminStale.length ? `<div class="adjust-banner"><div><b>${adminStale.length}</b> complétion(s) ne valent plus le bon nombre de points d'après les classements actuels (Pointercrate, AREDL, barème). Les points fixés à la main (🔒) ne sont jamais touchés.</div>
+      <details><summary>Voir le détail</summary><ul>${adminStale.slice(0, 60).map(x => `<li>${esc(x.s.profiles?.gd_name ?? x.s.player_name)} · ${esc(x.s.level_name)} : ${fmt(x.s.points)} → <b>${fmt(x.np)}</b></li>`).join("")}</ul></details>
+      <button type="button" class="approve-btn" data-act="apply-adjust">Mettre à jour les points</button></div>` : "";
     $("#pending-badge").textContent = pending.length;
     const list = (rows, st, empty) => rows.map(s => subCardHTML(s, st)).join("") || `<div class="empty-state">${empty}</div>`;
     $("#admin-tab-pending").innerHTML  = list(pending, "pending", "Aucune demande en attente.");
@@ -627,7 +675,15 @@ async function onAdminClick(e) {
   const card = b.closest(".submission-card, .player-mgr-card");
   b.disabled = true;
   try {
-    if (act === "approve") await DB.updateSubmission(id, { status: "approved", points: Math.max(0, parseInt(card.querySelector(".sub-pts-input").value) || 0) });
+    if (act === "apply-adjust") {
+      await Promise.all(adminStale.map(x => DB.updateSubmission(x.s.id, { points: x.np })));
+      toast(`${adminStale.length} complétion(s) mise(s) à jour`);
+    } else if (act === "approve") {
+      const sub = adminPending.find(s => s.id === id), value = Math.max(0, parseInt(card.querySelector(".sub-pts-input").value) || 0);
+      const auto = sub ? recomputePoints(sub) : null;
+      const lock = auto !== null ? value !== auto : value !== Number(sub?.points);   // valeur choisie à la main ≠ calcul automatique : on la verrouille
+      await DB.updateSubmission(id, { status: "approved", points: value, points_locked: lock });
+    }
     else if (act === "reject" || act === "revoke") await DB.updateSubmission(id, { status: "rejected" });
     else if (act === "pts-add" || act === "pts-sub") {
       const n = parseInt(card.querySelector(".pmgr-pts-input").value);
@@ -685,7 +741,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#about-points").innerHTML = pointsTableHTML();
   $("#home-points").innerHTML  = pointsTableHTML();
   renderPCSource(); renderAredlSource();
-  document.addEventListener("dl:aredl", renderAredlSource);
+  document.addEventListener("dl:aredl", () => { renderAredlSource(); if ($(".section.active")?.id === "section-admin") renderAdmin(); });
   document.addEventListener("dl:pc", () => { renderPCSource(); if (listState.mode === "pc") runList(true); });
   document.addEventListener("dl:session", () => {                 // connexion / déconnexion / changement de profil
     updateNavAccount();
