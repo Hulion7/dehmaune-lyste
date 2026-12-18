@@ -32,9 +32,11 @@ const DB = (() => {
     // Complétions validées, avec le profil du joueur (pour afficher son icône)
     async approved() {
       if (approvedCache.rows && Date.now() - approvedCache.t < 20000) return approvedCache.rows;
-      const rows = unwrap(await Cloud.client.from("submissions")
-        .select(`id, user_id, level_key, level_name, points, diff_label, attempts, video_url, created_at, profiles(${PROFILE_COLS})`)
-        .eq("status", "approved").order("created_at", { ascending: false }));
+      const base = "id, user_id, level_key, level_name, gd_id, difficulty, points, diff_label, attempts, video_url, created_at";
+      const ask = cols => Cloud.client.from("submissions").select(`${cols}, profiles(${PROFILE_COLS})`).eq("status", "approved").order("created_at", { ascending: false });
+      let res = await ask(`${base}, points_locked`);
+      if (res.error && /points_locked/.test(res.error.message || "")) res = await ask(base);   // colonne pas encore créée : relance setup.sql
+      const rows = unwrap(res);
       Accounts.remember(rows.map(r => r.profiles));
       approvedCache = { t: Date.now(), rows };
       return rows;
