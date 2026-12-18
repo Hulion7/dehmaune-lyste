@@ -65,13 +65,14 @@ const SVG_FORMS = {
 const svgIcon = (form, c1, c2, size = 48, style = "") =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" style="${style}" aria-hidden="true">${(SVG_FORMS[form] ?? SVG_FORMS.icon)(c1, c2)}</svg>`;
 
-// ── « Look » d'un joueur : { mode: "gd" | "svg", c1, c2, pg (glow du joueur), fg (glow du cadre) } ──
-// mode "gd"  : skin réel dessiné par GDBrowser (+ glows éventuels)
-// mode "svg" : icône dessinée ici avec les couleurs 1 et 2
+// ── « Look » d'un joueur : { mode, c1, c2, pg (glow du joueur), fg (glow du cadre) } ──
+//  mode "gd"     : skin réel dessiné par GDBrowser (+ glows éventuels)
+//  mode "gdtint" : skin réel recolorié avec les couleurs 1 et 2
+//  mode "svg"    : icône dessinée par le site avec les couleurs 1 et 2
 function cleanLook(l) {
   if (!l || typeof l !== "object") return null;
   const hex = (v, d) => (isHex(v) ? v.toLowerCase() : d);
-  const out = { mode: l.mode === "svg" ? "svg" : "gd", c1: hex(l.c1, "#7dff00"), c2: hex(l.c2, "#00d5ff"), pg: hex(l.pg, null), fg: hex(l.fg, null) };
+  const out = { mode: ["svg", "gdtint"].includes(l.mode) ? l.mode : "gd", c1: hex(l.c1, "#7dff00"), c2: hex(l.c2, "#00d5ff"), pg: hex(l.pg, null), fg: hex(l.fg, null) };
   return out.mode === "gd" && !out.pg && !out.fg ? null : out;      // rien à personnaliser
 }
 function lookOf(icons) {
