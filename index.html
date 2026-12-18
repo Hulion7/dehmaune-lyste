@@ -272,7 +272,8 @@
             <div class="color-box" id="set-style-box">
               <div class="style-radios">
                 <label class="check-row"><input type="radio" name="icon-style" value="gd" checked> Skin réel de Geometry Dash</label>
-                <label class="check-row"><input type="radio" name="icon-style" value="svg"> Icône personnalisée (2 couleurs)</label>
+                <label class="check-row"><input type="radio" name="icon-style" value="gdtint"> Skin réel + mes 2 couleurs</label>
+                <label class="check-row"><input type="radio" name="icon-style" value="svg"> Icône dessinée (2 couleurs)</label>
               </div>
               <div class="color-pickers off" id="color-pickers">
                 <label>Couleur 1<input type="color" id="set-c1" value="#7dff00"></label>
@@ -282,7 +283,7 @@
                 <div class="glow-row"><label class="check-row"><input type="checkbox" id="set-pg-on"> Glow du joueur</label><input type="color" id="set-pg" value="#00d5ff"></div>
                 <div class="glow-row"><label class="check-row"><input type="checkbox" id="set-fg-on"> Glow du cadre</label><input type="color" id="set-fg" value="#8844ff"></div>
               </div>
-              <p class="data-note">« Skin réel » garde ton icône Geometry Dash (ses couleurs dépendent de GDBrowser). « Personnalisée » dessine une icône avec tes deux couleurs, sans dépendre de GDBrowser. Les glows marchent dans les deux cas.</p>
+              <p class="data-note">« Skin réel » garde ton icône Geometry Dash (ses couleurs dépendent de GDBrowser). « Skin réel + mes 2 couleurs » recolorie ton vrai skin : les zones claires prennent la couleur 1, les zones grises la couleur 2. « Icône dessinée » ne dépend pas de GDBrowser. Les glows marchent dans les trois cas.</p>
             </div>
             <button class="submit-btn small" id="set-icon-save"><span class="btn-text">Enregistrer l'icône</span></button>
               <button class="ghost-btn" id="set-icon-refresh" type="button">Actualiser depuis Geometry Dash</button></div>
@@ -337,6 +338,7 @@
             <p class="section-desc">Gère les soumissions, les points et consulte les comptes.</p>
           </div>
         </div>
+        <div id="admin-adjust"></div>
         <div class="admin-tabs">
           <button class="admin-tab active" data-tab="pending">En attente <span class="tab-badge" id="pending-badge">0</span></button>
           <button class="admin-tab" data-tab="approved">Approuvées</button>
