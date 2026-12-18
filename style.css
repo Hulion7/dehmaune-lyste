@@ -2666,3 +2666,98 @@ a.pill-video:hover { background: var(--accent-glow); border-color: var(--accent)
 .pm-pts { font-family: var(--font-mono); font-size: .8rem; color: var(--accent2); white-space: nowrap; }
 .pm-novideo { font-family: var(--font-mono); font-size: .62rem; color: var(--text-dimmer); white-space: nowrap; }
 .my-row .completer-video { margin-left: 4px; }
+
+/* ============================================================
+   v7 — pastilles, commandes admin du profil, bannière de recalcul
+   ============================================================ */
+.comp-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
+.pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pill-play { color: var(--accent2); }
+.pm-row { flex-wrap: wrap; }
+.pm-admin { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; margin-top: 6px; }
+.pm-pts-input { width: 92px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; color: var(--text); font-family: var(--font-mono); font-size: .8rem; }
+.pm-btn { font-family: var(--font-mono); font-size: .68rem; text-transform: uppercase; letter-spacing: .8px; padding: 6px 12px; background: var(--surface2); border: 1px solid var(--border2); border-radius: var(--radius); color: var(--text-dim); cursor: pointer; transition: var(--transition); }
+.pm-btn:hover { border-color: var(--accent); color: var(--accent2); }
+.pm-btn:disabled { opacity: .5; pointer-events: none; }
+.pm-all { margin-top: 10px; }
+.pm-lock { font-size: .9rem; }
+.adjust-banner { background: rgba(255,204,0,.07); border: 1px solid rgba(255,204,0,.35); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 18px; color: var(--text); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.adjust-banner b { color: var(--yellow); }
+.adjust-banner details { font-family: var(--font-mono); font-size: .72rem; color: var(--text-dim); max-width: 100%; }
+.adjust-banner summary { cursor: pointer; color: var(--accent2); }
+.adjust-banner ul { margin: 8px 0 0 18px; max-height: 220px; overflow: auto; }
+
+/* ============================================================
+   v7 — AFFICHAGE TÉLÉPHONE
+   ============================================================ */
+body { overflow-x: clip; }
+.submit-layout > *, .settings-grid > *, .about-grid > * { min-width: 0; }
+
+@media (max-width: 900px) {
+  .submit-layout { grid-template-columns: minmax(0, 1fr); }
+  .points-preview-card { position: static; }
+}
+
+@media (max-width: 820px) {
+  /* En-tête : logo en haut, menu en dessous sur une ligne qu'on fait défiler du doigt */
+  .header-inner { height: auto; flex-wrap: wrap; align-items: center; padding: 8px 14px 0; gap: 2px 12px; }
+  .logo-dt { font-size: 1.9rem; }
+  a.logo .logo-title { font-size: .95rem; letter-spacing: 2px; }
+  .main-nav { order: 3; flex: 1 1 100%; width: 100%; margin-left: 0; overflow-x: auto; flex-wrap: nowrap; gap: 2px; padding: 6px 0 9px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .main-nav::-webkit-scrollbar { display: none; }
+  .nav-link { flex: 0 0 auto; white-space: nowrap; padding: 8px 12px; font-size: .68rem; letter-spacing: 1px; }
+  .header-accent { left: 14px; right: 14px; }
+}
+
+@media (max-width: 700px) {
+  .main-content { padding: 22px 14px 56px; }
+  .section-header { margin-bottom: 22px; }
+  .section-title { letter-spacing: 2px; font-size: clamp(2rem, 9.5vw, 3rem); }
+  .hero-title { letter-spacing: 3px; }
+  .submit-btn { letter-spacing: 1.5px; font-size: 1.2rem; padding: 14px 16px; }
+  .toast { left: 14px; right: 14px; bottom: 14px; max-width: none; }
+
+  /* Liste : la carte passe sur deux lignes (nom, puis difficulté + points) */
+  .level-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 12px; padding: 12px 14px; }
+  .level-card .card-rank { display: none; }
+  .level-card .card-diff-icon-img { grid-column: 1; grid-row: 1; width: 34px; }
+  .level-card .card-body { grid-column: 2; grid-row: 1; min-width: 0; padding-right: 30px; }
+  .level-card .card-name { white-space: normal; overflow-wrap: anywhere; }
+  .level-card .card-right { grid-column: 1 / -1; grid-row: 2; display: flex !important; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+  .level-card .card-completers-count { position: absolute; top: 10px; right: 12px; }
+  .level-card:hover { transform: none; }
+
+  /* Classement : nom + points sur la première ligne, pastilles en dessous */
+  .player-card { display: grid; grid-template-columns: 40px auto minmax(0, 1fr) auto; align-items: center; gap: 8px 10px; padding: 14px; }
+  .player-card .player-rank-badge { width: auto; font-size: 1.4rem; }
+  .player-info { display: contents; }
+  .player-name { grid-column: 3; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; margin: 0; }
+  .player-points { grid-column: 4; grid-row: 1; }
+  .player-pts-num { font-size: 1.7rem; }
+  .player-recent { grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* Soumission */
+  .submit-form-card, .points-preview-card { padding: 18px 16px; }
+  .submit-as { padding: 10px 12px; }
+  .selected-level-card { flex-wrap: wrap; }
+  .slc-left { min-width: 0; flex: 1 1 100%; }
+  .slc-name { white-space: normal; overflow-wrap: anywhere; }
+
+  /* Compte, profil, fenêtres */
+  .auth-card, .gate-card { padding: 20px 16px; }
+  .profile-head { padding: 16px; gap: 16px; }
+  .ph-info h2 { font-size: 2rem; }
+  .ph-stats { gap: 20px; }
+  .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .settings-card { padding: 18px 16px; }
+  .modal { padding: 20px 16px; }
+  .modal-level-name { font-size: 1.9rem; }
+  .pm-head { padding: 12px; }
+
+  /* Admin */
+  .admin-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .admin-tabs::-webkit-scrollbar { display: none; }
+  .admin-tab { flex: 0 0 auto; white-space: nowrap; padding: 10px 14px; }
+  .submission-card { padding: 16px 14px; }
+  .sub-actions, .pmgr-adjust-row { flex-wrap: wrap; }
+}
