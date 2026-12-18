@@ -6,6 +6,12 @@
 //  Pour mettre à jour : remplace simplement les lignes ci-dessous
 //  (le site ne lit que ce tableau, il n'appelle pas Pointercrate).
 // ============================================================
+// Quand l'auteur d'un niveau dans le jeu s'écrit autrement que le « publisher » Pointercrate,
+// ajoute une ligne ici pour que le niveau soit bien reconnu :  "nom du niveau en minuscules": ["auteur dans le jeu"]
+const PC_AUTHOR_ALIASES = {
+  // "thinking space ii": ["drcuber"],
+};
+
 const PC_SNAPSHOT_DATE = "6 décembre 2026";
 const PC_TOP_LIMIT = 150;
 
